@@ -10,7 +10,7 @@ self.onmessage=async({data})=>{
   if(data.type==='init'){try{
     ({FaceLandmarker,FilesetResolver}=await import('./vision/vision_bundle.mjs'));
     const v=await FilesetResolver.forVisionTasks(new URL('wasm/',root).href,true);
-    const o={baseOptions:{modelAssetPath:new URL('face_landmarker.task',root).href,delegate:data.gpu?'GPU':'CPU'},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.5,minFacePresenceConfidence:.5,minTrackingConfidence:.5};
+    const o={baseOptions:{modelAssetPath:new URL('face_landmarker.task',root).href,delegate:data.gpu?'GPU':'CPU'},runningMode:'VIDEO',numFaces:data.n||3,minFaceDetectionConfidence:.5,minFacePresenceConfidence:.5,minTrackingConfidence:.5};
     model=await FaceLandmarker.createFromOptions(v,o);self.postMessage({type:'ready'})}catch(e){self.postMessage({type:'error',message:String(e.message||e)})}
   }else if(data.type==='frame'){const t=performance.now();
     try{const r=model.detectForVideo(data.frame,data.t);self.postMessage({type:'result',faces:r.faceLandmarks,w:data.frame.width,h:data.frame.height,ms:performance.now()-t})}
