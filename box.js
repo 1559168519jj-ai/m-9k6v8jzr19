@@ -213,6 +213,8 @@ function draw() {
   else if (ctl !== 'mouse' && faceOn) { const hg = num('hg', 1.1); goal[0] = Math.max(-.3, Math.min(.3, FACE.st.x * hg)); goal[1] = Math.max(-.15, Math.min(.15, FACE.st.y * (1 + (hg - 1) * .5))); goal[2] = FACE.st.z; kf = .5; }   // hg：追头灵敏度，头左右动一点，眼睛位置放大几倍
   else { goal[0] = Math.sin(t * .35) * .2; goal[1] = eye0y + Math.sin(t * .23) * .03; goal[2] = .55; kf = .05; }
   if (!Q.has('ex')) for (let i = 0; i < 3; i++) eye[i] += (goal[i] - eye[i]) * kf;
+  // 给声音用（sound.js）：现在谁在看、眼睛在哪、缝在哪、离屏幕多远
+  window.LISTEN = {mode: ctl === 'mouse' || (!faceOn && now - mouseT < 2500) ? 'mouse' : faceOn ? 'head' : 'auto', x: eye[0], sx: num('sx', .075), dist: faceOn ? FACE.stat.z : 1};
   if (isVideo === 'mix') { if (__mixStep()) upload(); }
   else if (isVideo && src.readyState >= 2 && src.currentTime !== lastVT) { lastVT = src.currentTime; upload(); }
   gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(P);
@@ -237,8 +239,8 @@ function ready() {
   (function loop() { draw(); requestAnimationFrame(loop); })();
   window.__next = () => draw();
 }
-if (Q.has('v') && Q.get('v').includes(',')) { // 多段视频轮流放：每段放完前 XF 秒，下一段慢慢叠进来（自然过渡）
-  const XF = num('xf', 5), list = Q.get('v').split(',');
+if (window.__VLIST) { // 多段视频轮流放：每段放完前 XF 秒，下一段慢慢叠进来（自然过渡）
+  const XF = num('xf', 5), list = window.__VLIST;
   const vids = list.map(u => { const v = document.createElement('video'); v.src = u; v.muted = true; v.loop = false; v.playsInline = true; v.preload = 'auto'; return v; });
   const mix = document.createElement('canvas'), mx = mix.getContext('2d');
   const M = window.__mix = {i: 0, a: 0, vids};
