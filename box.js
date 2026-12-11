@@ -197,7 +197,14 @@ void main(){
 function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { const e = gl.getShaderInfoLog(x) || '（没有说明）'; NOTE('画面程序在这台电脑的显卡上编译失败：<br><small>' + e.slice(0, 400).replace(/</g, '&lt;') + '</small>'); window.__DBG && (__DBG.err = e); throw e; } return x; }
 const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
 if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { const e = gl.getProgramInfoLog(P); NOTE('画面程序连接失败：<br><small>' + String(e).slice(0, 400) + '</small>'); throw e; }
-let LOST = 0; cv.addEventListener('webglcontextlost', e => { e.preventDefault(); LOST++; NOTE('显卡把画面重置了（可能是这台电脑的显卡算不动）。<br>试试刷新；还不行就在网址后面加 ?w=1280 再打开。'); });
+let LOST = 0; cv.addEventListener('webglcontextlost', e => {   // 显卡被系统重置：2 秒后自动重新打开；连着出事就降到 1280 宽；三次还不行就停下说明
+  e.preventDefault(); LOST++;
+  const k = +(sessionStorage.getItem('glLost') || 0) + 1; sessionStorage.setItem('glLost', k);
+  if (k > 3) { NOTE('这台电脑的显卡一直把画面重置。<br>如果电脑有独立显卡：Windows 设置 → 系统 → 屏幕 → 显示卡（图形），把浏览器设成「高性能」，再重开浏览器。'); return; }
+  NOTE('显卡把画面重置了，马上自动重新打开…');
+  setTimeout(() => { const q = new URLSearchParams(location.search); if (k >= 2 && !q.has('w')) q.set('w', '1280'); location.search = q.toString(); }, 2000);
+});
+setTimeout(() => sessionStorage.removeItem('glLost'), 120000);   // 稳定跑了两分钟就清零
 const U = n => gl.getUniformLocation(P, n);
 const tex = gl.createTexture();
 let src, srcW = 16, srcH = 9, isVideo = false, lastVT = -1;
@@ -243,7 +250,9 @@ function ready() {
   gl.bindTexture(gl.TEXTURE_2D, tex); upload();
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  (function loop() { draw(); requestAnimationFrame(loop); })();
+  // 最多每秒画 fps 次（默认 60）：高刷屏（120/240 Hz）上不限速会多画好几倍，核显扛不住会被系统重置
+  const FPS = num('fps', 60); let lastDraw = -1e9; window.__drawN = 0;
+  (function loop(t) { if (!(t - lastDraw < 1000 / FPS - 2)) { lastDraw = t || performance.now(); draw(); __drawN++; } requestAnimationFrame(loop); })();
   window.__next = () => draw();
 }
 if (window.__VLIST) { // 多段视频轮流放：每段放完前 XF 秒，下一段慢慢叠进来（自然过渡）
@@ -274,12 +283,12 @@ if (Q.has('debug')) {
   const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:10px 12px;background:rgba(0,0,0,.82);color:#9fe;font:12px/1.5 Menlo,Consolas,monospace;z-index:10;white-space:pre-wrap;max-width:46vw;pointer-events:none';
   document.body.appendChild(d);
   const ri = gl.getExtension('WEBGL_debug_renderer_info'), gpu = ri ? gl.getParameter(ri.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-  let n = 0, fps = 0, t0 = performance.now(); (function f() { n++; const t = performance.now(); if (t - t0 > 1000) { fps = n * 1000 / (t - t0); n = 0; t0 = t; } requestAnimationFrame(f); })();
+  let n = 0, fps = 0, dps = 0, d0 = 0, t0 = performance.now(); (function f() { n++; const t = performance.now(); if (t - t0 > 1000) { fps = n * 1000 / (t - t0); dps = ((window.__drawN || 0) - d0) * 1000 / (t - t0); d0 = window.__drawN || 0; n = 0; t0 = t; } requestAnimationFrame(f); })();
   const px = new Uint8Array(4);
   setInterval(() => {
     gl.readPixels(cv.width >> 1, cv.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const vs = (window.__mix ? __mix.vids : window.__vid ? [__vid] : []).map((v, i) => `  视频${i}: 状态${v.readyState} ${v.videoWidth}×${v.videoHeight} ${v.currentTime.toFixed(1)}秒 ${v.paused ? '停' : '放'}${v.error ? ' 错误' + v.error.code : ''}`).join('\n');
     const F = window.FACE;
-    d.textContent = `显卡: ${gpu}\n浏览器: ${navigator.userAgent.replace(/.*\) /, '')}\n画布: ${cv.width}×${cv.height}  屏幕倍数 ${devicePixelRatio}\n每秒帧数: ${fps.toFixed(0)}  显卡重置: ${LOST} 次\n画面中心颜色: ${px.join(',')}\n${vs || '  还没有视频'}\n摄像头认脸: ${F ? (F.active ? '认到了' : '没认到') + ' ' + JSON.stringify(F.stat || {}) : '没开'}\n声音: ${window.SOUND ? (SOUND.on ? '已载入' : '没载入') + ' ' + (SOUND.ac ? SOUND.ac.state : '') : '无'}`;
+    d.textContent = `显卡: ${gpu}\n浏览器: ${navigator.userAgent.replace(/.*\) /, '')}\n画布: ${cv.width}×${cv.height}  屏幕倍数 ${devicePixelRatio}\n屏幕刷新: ${fps.toFixed(0)}  实际每秒画: ${dps.toFixed(0)}  显卡重置: ${LOST} 次\n画面中心颜色: ${px.join(',')}\n${vs || '  还没有视频'}\n摄像头认脸: ${F ? (F.active ? '认到了' : '没认到') + ' ' + JSON.stringify(F.stat || {}) : '没开'}\n声音: ${window.SOUND ? (SOUND.on ? '已载入' : '没载入') + ' ' + (SOUND.ac ? SOUND.ac.state : '') : '无'}`;
   }, 500);
 }
