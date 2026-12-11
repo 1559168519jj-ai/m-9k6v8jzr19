@@ -4,8 +4,14 @@
 // 网址参数：w 内部宽  v=视频文件（不给就用光带图）  th 磨砂散射角(度)  room=0 暗房间 / 1 白展厅
 //           ex ey 固定眼睛  sx sw 缝位置宽度(米)  n 每像素采样数
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d;
-const cv = document.getElementById('out');
-const gl = cv.getContext('webgl2', {preserveDrawingBuffer: true, antialias: false, powerPreference: 'high-performance'});   // 请浏览器用好显卡（苹果双显卡会听；Windows 上 Edge/Chrome 多半不听，要在系统设置里给浏览器选「高性能」）
+// 建画面：先请浏览器用好显卡；有的 Windows 双显卡电脑这样请求反而建不出来（朋友电脑上就是），就换普通方式、省电方式再试
+let cv = document.getElementById('out'), gl = null, GLMODE = '';
+for (const [name, opt] of [['高性能', {powerPreference: 'high-performance'}], ['默认', {}], ['省电', {powerPreference: 'low-power'}], ['默认·不保留画面', {keep: false}]]) {
+  const o = Object.assign({preserveDrawingBuffer: opt.keep !== false, antialias: false}, opt); delete o.keep;
+  try { gl = cv.getContext('webgl2', o); } catch (e) { gl = null; }
+  if (gl) { GLMODE = name; break; }
+  const c2 = cv.cloneNode(); cv.replaceWith(c2); cv = c2;   // 建失败的画布换一张新的再试
+}
 // 画面出不来时在屏幕上说清楚原因（不然只有声音、一片黑，看不出是哪里坏了）
 const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd6da;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;pointer-events:none;z-index:9'; document.body.appendChild(n); } n.innerHTML = '<span style="background:rgba(0,0,0,.78);padding:14px 20px;border-radius:8px;max-width:760px">' + t + '</span>'; return n; };
 if (!gl) { NOTE('这个浏览器画不出画面（不支持 WebGL2，或显卡加速被关了）。<br>请用最新版 Chrome 或 Edge 打开。'); throw new Error('没有 WebGL2'); }
@@ -289,6 +295,6 @@ if (Q.has('debug')) {
     gl.readPixels(cv.width >> 1, cv.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const vs = (window.__mix ? __mix.vids : window.__vid ? [__vid] : []).map((v, i) => `  视频${i}: 状态${v.readyState} ${v.videoWidth}×${v.videoHeight} ${v.currentTime.toFixed(1)}秒 ${v.paused ? '停' : '放'}${v.error ? ' 错误' + v.error.code : ''}`).join('\n');
     const F = window.FACE;
-    d.textContent = `显卡: ${gpu}${/nvidia|geforce|rtx|radeon rx/i.test(gpu) ? '  ✓ 独立显卡' : '  （像是集成显卡）'}\n浏览器: ${navigator.userAgent.replace(/.*\) /, '')}\n画布: ${cv.width}×${cv.height}  屏幕倍数 ${devicePixelRatio}\n屏幕刷新: ${fps.toFixed(0)}  实际每秒画: ${dps.toFixed(0)}  显卡重置: ${LOST} 次\n画面中心颜色: ${px.join(',')}\n${vs || '  还没有视频'}\n摄像头认脸: ${F ? (F.active ? '认到了' : '没认到') + ' ' + JSON.stringify(F.stat || {}) : '没开'}\n声音: ${window.SOUND ? (SOUND.on ? '已载入' : '没载入') + ' ' + (SOUND.ac ? SOUND.ac.state : '') : '无'}`;
+    d.textContent = `建画面方式: ${GLMODE}\n显卡: ${gpu}${/nvidia|geforce|rtx|radeon rx/i.test(gpu) ? '  ✓ 独立显卡' : '  （像是集成显卡）'}\n浏览器: ${navigator.userAgent.replace(/.*\) /, '')}\n画布: ${cv.width}×${cv.height}  屏幕倍数 ${devicePixelRatio}\n屏幕刷新: ${fps.toFixed(0)}  实际每秒画: ${dps.toFixed(0)}  显卡重置: ${LOST} 次\n画面中心颜色: ${px.join(',')}\n${vs || '  还没有视频'}\n摄像头认脸: ${F ? (F.active ? '认到了' : '没认到') + ' ' + JSON.stringify(F.stat || {}) : '没开'}\n声音: ${window.SOUND ? (SOUND.on ? '已载入' : '没载入') + ' ' + (SOUND.ac ? SOUND.ac.state : '') : '无'}`;
   }, 500);
 }
