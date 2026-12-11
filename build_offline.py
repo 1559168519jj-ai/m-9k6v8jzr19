@@ -30,7 +30,7 @@ html = html.replace(a, data + """
 const __url = k => { const [t, s] = window.__RAW[k], b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); delete window.__RAW[k]; return URL.createObjectURL(new Blob([u], {type: t})); };
 window.__SNDLIST = ['teal.m4a', 'mist.m4a', 'light.m4a'].map(__url);
 window.__VLIST = ['teal.mp4', 'mist.mp4', 'light.mp4'].map(__url);""")
-a = '<script src="face.js"></script>'; assert a in html; html = html.replace(a, '')
+import re; html = re.sub(r'<script src="face.js[^"]*"></script>', '', html); html = re.sub(r'(box|sound).js\?r=\d+', r'\1.js', html)
 a = '请允许使用摄像头，然后坐在屏幕正前方，慢慢左右移动你的头'; assert a in html
 html = html.replace(a, '慢慢左右移动鼠标，就像左右晃头；找到中间那条缝')
 a = "else if (!on && dt > 15000) { tip.textContent = '没认到脸？也可以左右移动鼠标来看'; if (dt > 25000) { tip.style.opacity = 0; clearInterval(iv); } }"

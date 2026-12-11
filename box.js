@@ -7,7 +7,7 @@ const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.ge
 const cv = document.getElementById('out');
 const gl = cv.getContext('webgl2', {preserveDrawingBuffer: true, antialias: false});
 // 画面出不来时在屏幕上说清楚原因（不然只有声音、一片黑，看不出是哪里坏了）
-const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd6da;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;pointer-events:none;z-index:9'; document.body.appendChild(n); } n.innerHTML = t; return n; };
+const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd6da;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;pointer-events:none;z-index:9'; document.body.appendChild(n); } n.innerHTML = '<span style="background:rgba(0,0,0,.78);padding:14px 20px;border-radius:8px;max-width:760px">' + t + '</span>'; return n; };
 if (!gl) { NOTE('这个浏览器画不出画面（不支持 WebGL2，或显卡加速被关了）。<br>请用最新版 Chrome 或 Edge 打开。'); throw new Error('没有 WebGL2'); }
 const LOADING = NOTE('影像加载中…'), T_LOAD = performance.now();
 const slowNote = setInterval(() => { if (performance.now() - T_LOAD > 12000) LOADING.innerHTML = '影像还在加载（视频比较大，网络慢时要等一会儿）…'; }, 1000);
@@ -194,9 +194,10 @@ void main(){
   c += (h1(px + T) - .5)*.01;
   o = vec4(pow(max(c, 0.), vec3(1./1.0)), 1);
 }`;
-function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; }
+function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { const e = gl.getShaderInfoLog(x) || '（没有说明）'; NOTE('画面程序在这台电脑的显卡上编译失败：<br><small>' + e.slice(0, 400).replace(/</g, '&lt;') + '</small>'); window.__DBG && (__DBG.err = e); throw e; } return x; }
 const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
-if (!gl.getProgramParameter(P, gl.LINK_STATUS)) throw gl.getProgramInfoLog(P);
+if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { const e = gl.getProgramInfoLog(P); NOTE('画面程序连接失败：<br><small>' + String(e).slice(0, 400) + '</small>'); throw e; }
+let LOST = 0; cv.addEventListener('webglcontextlost', e => { e.preventDefault(); LOST++; NOTE('显卡把画面重置了（可能是这台电脑的显卡算不动）。<br>试试刷新；还不行就在网址后面加 ?w=1280 再打开。'); });
 const U = n => gl.getUniformLocation(P, n);
 const tex = gl.createTexture();
 let src, srcW = 16, srcH = 9, isVideo = false, lastVT = -1;
@@ -268,3 +269,17 @@ if (window.__VLIST) { // 多段视频轮流放：每段放完前 XF 秒，下一
   src = window.__vid = document.createElement('video'); src.src = window.__VSINGLE || Q.get('v'); src.muted = true; src.loop = true; src.playsInline = true;
   src.addEventListener('loadeddata', () => { srcW = src.videoWidth; srcH = src.videoHeight; isVideo = true; ready(); }, {once: true}); src.play();
 } else { src = new Image(); src.onload = () => { srcW = src.width; srcH = src.height; ready(); }; src.src = Q.get('img') || window.BG; } // img=图片 换玻璃后面的静图
+// 排查用：网址加 ?debug，左上角显示显卡、画布、视频、摄像头、每秒几帧、画面中心是什么颜色（朋友电脑出问题时截这个图）
+if (Q.has('debug')) {
+  const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:10px 12px;background:rgba(0,0,0,.82);color:#9fe;font:12px/1.5 Menlo,Consolas,monospace;z-index:10;white-space:pre-wrap;max-width:46vw;pointer-events:none';
+  document.body.appendChild(d);
+  const ri = gl.getExtension('WEBGL_debug_renderer_info'), gpu = ri ? gl.getParameter(ri.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  let n = 0, fps = 0, t0 = performance.now(); (function f() { n++; const t = performance.now(); if (t - t0 > 1000) { fps = n * 1000 / (t - t0); n = 0; t0 = t; } requestAnimationFrame(f); })();
+  const px = new Uint8Array(4);
+  setInterval(() => {
+    gl.readPixels(cv.width >> 1, cv.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const vs = (window.__mix ? __mix.vids : window.__vid ? [__vid] : []).map((v, i) => `  视频${i}: 状态${v.readyState} ${v.videoWidth}×${v.videoHeight} ${v.currentTime.toFixed(1)}秒 ${v.paused ? '停' : '放'}${v.error ? ' 错误' + v.error.code : ''}`).join('\n');
+    const F = window.FACE;
+    d.textContent = `显卡: ${gpu}\n浏览器: ${navigator.userAgent.replace(/.*\) /, '')}\n画布: ${cv.width}×${cv.height}  屏幕倍数 ${devicePixelRatio}\n每秒帧数: ${fps.toFixed(0)}  显卡重置: ${LOST} 次\n画面中心颜色: ${px.join(',')}\n${vs || '  还没有视频'}\n摄像头认脸: ${F ? (F.active ? '认到了' : '没认到') + ' ' + JSON.stringify(F.stat || {}) : '没开'}\n声音: ${window.SOUND ? (SOUND.on ? '已载入' : '没载入') + ' ' + (SOUND.ac ? SOUND.ac.state : '') : '无'}`;
+  }, 500);
+}
