@@ -5,16 +5,17 @@
 //           ex ey 固定眼睛  sx sw 缝位置宽度(米)  n 每像素采样数
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d;
 // 建画面：先请浏览器用好显卡；有的 Windows 双显卡电脑这样请求反而建不出来（朋友电脑上就是），就换普通方式、省电方式再试
-let cv = document.getElementById('out'), gl = null, GLMODE = '';
+let cv = document.getElementById('out'), gl = null, GLMODE = ''; const GLWHY = [];
 for (const [name, opt] of [['高性能', {powerPreference: 'high-performance'}], ['默认', {}], ['省电', {powerPreference: 'low-power'}], ['默认·不保留画面', {keep: false}]]) {
   const o = Object.assign({preserveDrawingBuffer: opt.keep !== false, antialias: false}, opt); delete o.keep;
+  cv.addEventListener('webglcontextcreationerror', e => GLWHY.push(name + '：' + (e.statusMessage || '没说原因')));   // 浏览器拒绝时会说为什么
   try { gl = cv.getContext('webgl2', o); } catch (e) { gl = null; }
   if (gl) { GLMODE = name; break; }
   const c2 = cv.cloneNode(); cv.replaceWith(c2); cv = c2;   // 建失败的画布换一张新的再试
 }
 // 画面出不来时在屏幕上说清楚原因（不然只有声音、一片黑，看不出是哪里坏了）
 const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd6da;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;pointer-events:none;z-index:9'; document.body.appendChild(n); } n.innerHTML = '<span style="background:rgba(0,0,0,.78);padding:14px 20px;border-radius:8px;max-width:760px">' + t + '</span>'; return n; };
-if (!gl) { NOTE('这个浏览器画不出画面（不支持 WebGL2，或显卡加速被关了）。<br>请用最新版 Chrome 或 Edge 打开。'); throw new Error('没有 WebGL2'); }
+if (!gl) { NOTE('这个浏览器画不出画面（WebGL2 建不起来）。<br>如果别的网页 WebGL 正常：多半是浏览器之前显卡出过事，暂时禁止了这个网站——<br>完全退出浏览器（右下角托盘里的也退掉）再打开，或者重启电脑。<br><small style="opacity:.7">浏览器给的原因：' + (GLWHY.join('；') || '没说').replace(/</g, '&lt;') + '</small>'); throw new Error('没有 WebGL2'); }
 const LOADING = NOTE('影像加载中…'), T_LOAD = performance.now();
 const slowNote = setInterval(() => { if (performance.now() - T_LOAD > 12000) LOADING.innerHTML = '影像还在加载（视频比较大，网络慢时要等一会儿）…'; }, 1000);
 const W = num('w', Math.min(1920, Math.round(innerWidth * Math.min(2, devicePixelRatio))));
