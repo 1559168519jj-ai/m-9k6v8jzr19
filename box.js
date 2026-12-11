@@ -6,7 +6,7 @@
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d;
 // 建画面：先请浏览器用好显卡；有的 Windows 双显卡电脑这样请求反而建不出来（朋友电脑上就是），就换普通方式、省电方式再试
 let cv = document.getElementById('out'), gl = null, GLMODE = ''; const GLWHY = [];
-for (const [name, opt] of [['高性能', {powerPreference: 'high-performance'}], ['默认', {}], ['省电', {powerPreference: 'low-power'}], ['默认·不保留画面', {keep: false}]]) {
+for (const [name, opt] of [['默认', {}], ['省电', {powerPreference: 'low-power'}], ['默认·不保留画面', {keep: false}], ['高性能', {powerPreference: 'high-performance'}]]) {
   const o = Object.assign({preserveDrawingBuffer: opt.keep !== false, antialias: false}, opt); delete o.keep;
   cv.addEventListener('webglcontextcreationerror', e => GLWHY.push(name + '：' + (e.statusMessage || '没说原因')));   // 浏览器拒绝时会说为什么
   try { gl = cv.getContext('webgl2', o); } catch (e) { gl = null; }
@@ -18,7 +18,7 @@ const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = docum
 if (!gl) { NOTE('这个浏览器画不出画面（WebGL2 建不起来）。<br>如果别的网页 WebGL 正常：多半是浏览器之前显卡出过事，暂时禁止了这个网站——<br>完全退出浏览器（右下角托盘里的也退掉）再打开，或者重启电脑。<br><small style="opacity:.7">浏览器给的原因：' + (GLWHY.join('；') || '没说').replace(/</g, '&lt;') + '</small>'); throw new Error('没有 WebGL2'); }
 const LOADING = NOTE('影像加载中…'), T_LOAD = performance.now();
 const slowNote = setInterval(() => { if (performance.now() - T_LOAD > 12000) LOADING.innerHTML = '影像还在加载（视频比较大，网络慢时要等一会儿）…'; }, 1000);
-const W = num('w', Math.min(1920, Math.round(innerWidth * Math.min(2, devicePixelRatio))));
+const W = num('w', Math.min(1600, Math.round(innerWidth * Math.min(2, devicePixelRatio))));   // 视频本身就是 1600 宽，再大只是让显卡多算；集成显卡算太久会被 Windows 重置
 cv.width = W; cv.height = Math.round(W * 9 / 16);
 const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.-1., 0, 1); }`;
@@ -41,6 +41,7 @@ vec3 vid(vec2 uv, float lod){               // 视频铺满后墙（保持比例
   return textureLod(V, (uv-.5)*s + .5, lod).rgb*EM;
 }
 vec3 glow(){ return textureLod(V, vec2(.5), 11.).rgb; }
+#ifndef FULLONLY
 // 房间：地面 + 远墙 + 上方一盏柔光
 vec3 room(vec3 ro, vec3 rd){
   vec3 wallC = mix(vec3(.035,.037,.042), vec3(.80,.80,.79), ROOM), flC = mix(vec3(.022,.023,.026), vec3(.50,.50,.49), ROOM);
@@ -122,6 +123,7 @@ vec3 glass(vec3 p, vec3 rd, vec3 n, vec2 px){
   c = mix(c, vec3(.5,.74,.66)*(.25 + 1.2*EM*dot(glow(), vec3(.33))) + env*.25, edge*.75);
   return c;
 }
+#endif
 // 整屏版：画面照波纹版（满屏、只靠折射切碎），但视频真的放在玻璃后面 D 米、比屏幕大 M 倍，晃头时真错开
 uniform float DD, MM, GPX, LF, PG, THK;
 vec3 deep(vec3 P, vec3 d, float lod){
@@ -190,6 +192,9 @@ vec3 fullGlass(vec2 px, vec2 uv, vec3 P, vec3 rd){
 void main(){
   vec2 px = gl_FragCoord.xy, uv = px/R;
   vec3 P = vec3((uv - .5)*SM, 0.), ro = E, rd = normalize(P - E);
+#ifdef FULLONLY
+  o = vec4(fullGlass(px, uv, P, rd), 1);
+#else
   if(FULL == 1){ o = vec4(fullGlass(px, uv, P, rd), 1); return; }
   float tn, tf; vec3 nn, nf, c;
   if(boxHit(ro, rd, tn, tf, nn, nf)){
@@ -200,16 +205,17 @@ void main(){
   c = c/(1. + .15*c);
   c += (h1(px + T) - .5)*.01;
   o = vec4(pow(max(c, 0.), vec3(1./1.0)), 1);
+#endif
 }`;
 function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { const e = gl.getShaderInfoLog(x) || '（没有说明）'; NOTE('画面程序在这台电脑的显卡上编译失败：<br><small>' + e.slice(0, 400).replace(/</g, '&lt;') + '</small>'); window.__DBG && (__DBG.err = e); throw e; } return x; }
-const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
+const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, num('full', 1) ? FS.replace('precision highp float;', '#define FULLONLY\nprecision highp float;') : FS)); gl.linkProgram(P);
 if (!gl.getProgramParameter(P, gl.LINK_STATUS)) { const e = gl.getProgramInfoLog(P); NOTE('画面程序连接失败：<br><small>' + String(e).slice(0, 400) + '</small>'); throw e; }
 let LOST = 0; cv.addEventListener('webglcontextlost', e => {   // 显卡被系统重置：2 秒后自动重新打开；连着出事就降到 1280 宽；三次还不行就停下说明
   e.preventDefault(); LOST++;
   const k = +(sessionStorage.getItem('glLost') || 0) + 1; sessionStorage.setItem('glLost', k);
   if (k > 3) { NOTE('这台电脑的显卡一直把画面重置。<br>如果电脑有独立显卡：Windows 设置 → 系统 → 屏幕 → 显示卡（图形），把浏览器设成「高性能」，再重开浏览器。'); return; }
   NOTE('显卡把画面重置了，马上自动重新打开…');
-  setTimeout(() => { const q = new URLSearchParams(location.search); if (k >= 2 && !q.has('w')) q.set('w', '1280'); location.search = q.toString(); }, 2000);
+  setTimeout(() => { const q = new URLSearchParams(location.search); if (!q.has('w') || +q.get('w') > 960) q.set('w', k >= 2 ? '960' : '1280'); location.search = q.toString(); }, 2000);
 });
 setTimeout(() => sessionStorage.removeItem('glLost'), 120000);   // 稳定跑了两分钟就清零
 const U = n => gl.getUniformLocation(P, n);

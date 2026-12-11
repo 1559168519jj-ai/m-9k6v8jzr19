@@ -47,3 +47,13 @@ open(os.path.join(out, '先看我.txt'), 'w').write("""磨砂玻璃与一条缝�
 """)
 tot = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs)
 print('离线版', out, round(tot / 1e6, 1), 'MB')
+
+# 打成 Windows 也能直接解压的 zip：里面全是英文名（中文文件名在 Windows 自带解压里会出问题）
+import subprocess, tempfile
+tmp = tempfile.mkdtemp(); pkg = os.path.join(tmp, 'mosha-offline'); shutil.copytree(out, pkg)
+t = open(os.path.join(pkg, '先看我.txt'), encoding='utf-8').read(); os.remove(os.path.join(pkg, '先看我.txt'))
+open(os.path.join(pkg, 'README.txt'), 'w', encoding='utf-8-sig').write(t.replace('\n', '\r\n'))
+z = os.path.normpath(os.path.join(here, '..', 'mosha-offline.zip'))
+if os.path.exists(z): os.remove(z)
+subprocess.run(['zip', '-qr', '-X', z, 'mosha-offline'], cwd=tmp, check=True); shutil.rmtree(tmp)
+print('zip', z)
