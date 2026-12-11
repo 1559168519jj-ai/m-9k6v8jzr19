@@ -6,6 +6,11 @@
 const Q = new URLSearchParams(location.search), num = (k, d) => Q.has(k) ? +Q.get(k) : d;
 const cv = document.getElementById('out');
 const gl = cv.getContext('webgl2', {preserveDrawingBuffer: true, antialias: false});
+// 画面出不来时在屏幕上说清楚原因（不然只有声音、一片黑，看不出是哪里坏了）
+const NOTE = t => { let n = document.getElementById('note'); if (!n) { n = document.createElement('div'); n.id = 'note'; n.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd6da;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;pointer-events:none;z-index:9'; document.body.appendChild(n); } n.innerHTML = t; return n; };
+if (!gl) { NOTE('这个浏览器画不出画面（不支持 WebGL2，或显卡加速被关了）。<br>请用最新版 Chrome 或 Edge 打开。'); throw new Error('没有 WebGL2'); }
+const LOADING = NOTE('影像加载中…'), T_LOAD = performance.now();
+const slowNote = setInterval(() => { if (performance.now() - T_LOAD > 12000) LOADING.innerHTML = '影像还在加载（视频比较大，网络慢时要等一会儿）…'; }, 1000);
 const W = num('w', Math.min(1920, Math.round(innerWidth * Math.min(2, devicePixelRatio))));
 cv.width = W; cv.height = Math.round(W * 9 / 16);
 const VS = `#version 300 es
@@ -233,6 +238,7 @@ function draw() {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function ready() {
+  LOADING.remove(); clearInterval(slowNote);
   gl.bindTexture(gl.TEXTURE_2D, tex); upload();
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -261,4 +267,4 @@ if (window.__VLIST) { // 多段视频轮流放：每段放完前 XF 秒，下一
 } else if (window.__VSINGLE || Q.has('v')) { // 视频：静音循环
   src = window.__vid = document.createElement('video'); src.src = window.__VSINGLE || Q.get('v'); src.muted = true; src.loop = true; src.playsInline = true;
   src.addEventListener('loadeddata', () => { srcW = src.videoWidth; srcH = src.videoHeight; isVideo = true; ready(); }, {once: true}); src.play();
-} else { src = new Image(); src.onload = () => { srcW = src.width; srcH = src.height; ready(); }; src.src = window.BG; }
+} else { src = new Image(); src.onload = () => { srcW = src.width; srcH = src.height; ready(); }; src.src = Q.get('img') || window.BG; } // img=图片 换玻璃后面的静图
